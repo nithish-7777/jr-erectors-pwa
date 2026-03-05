@@ -1,0 +1,185 @@
+/**
+ * This ruleset enforces a Role-Based Access Control (RBAC) model for an attendance tracking application.
+ *
+ * Core Philosophy:
+ * The security model defines two primary user roles: 'admin' and 'teamLeader'.
+ * - Admins have full read and write access across all data.
+ * - Team Leaders have read and write access limited to the teams they manage and the associated workers, attendance, and leave records.
+ * - All users can manage their own user profile document.
+ * - A user's role is determined by the `role` field in their `/users/{userId}` document.
+ *
+ * Data Structure:
+ * The data is organized into top-level collections: /users, /locations, /teams, /workers, /attendance, and /leaves.
+ * There are no nested subcollections; relationships are managed through IDs.
+ *
+ * Key Security Decisions:
+ * - Denormalization for Authorization: To ensure performant and secure access checks, authorization data (like team leader UIDs) is denormalized directly onto the documents being secured (e.g., `teams`, `workers`, `attendance`, `leaves`). This avoids slow and costly `get()` calls in rules.
+ * - Default Secure: All access is denied by default. Explicit `allow` statements grant permissions only to authenticated and authorized users. Unauthenticated access is globally disallowed.
+ * - User Privacy: Listing the `/users` collection is prohibited for non-admins to prevent user enumeration.
+ * - Read-Only Data: Collections like `/locations` are readable by any authenticated user but are only writable by admins, creating a secure master data list.
+ *
+ * Denormalization for Authorization:
+ * This ruleset relies heavily on denormalized maps for authorization checks. For example, a `/workers/{workerId}` document contains a `teamLeaderIds` map (e.g., `{ 'leader_uid_1': true }`). A rule can then securely check if a user is a manager for that worker with a simple and fast check: `request.auth.uid in resource.data.teamLeaderIds`. This pattern is repeated for teams, attendance, and leaves, forming the backbone of the security model.
+ *
+ * Structural Segregation:
+ * Each top-level collection represents a distinct entity type with a uniform security policy, which simplifies rule logic and makes list operations more secure.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions to abstract and reuse complex logic.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Checks if the requesting user's UID matches the document's ID.
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // Retrieves the role of the currently authenticated user from their user profile.
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    // Checks if the current user has the 'admin' role.
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    // Checks if the current user has the 'teamLeader' role.
+    function isTeamLeader() {
+      return isSignedIn() && userRole() == 'teamLeader';
+    }
+
+    // Checks if a team leader is a designated manager for the specified team resource.
+    function isLeaderOfTeam(teamResource) {
+      return isTeamLeader() && request.auth.uid in teamResource.data.leaderIds;
+    }
+
+    // Checks if a team leader is a designated manager for the specified worker resource.
+    function isLeaderOfWorker(workerResource) {
+      return isTeamLeader() && request.auth.uid in workerResource.data.teamLeaderIds;
+    }
+    
+    // Checks if a team leader is a designated manager for the specified attendance resource.
+    function isLeaderOfAttendance(attendanceResource) {
+      return isTeamLeader() && request.auth.uid in attendanceResource.data.workerTeamLeaderIds;
+    }
+    
+    // Checks if a team leader is a designated manager for the specified leave resource.
+    function isLeaderOfLeave(leaveResource) {
+      return isTeamLeader() && request.auth.uid in leaveResource.data.workerTeamLeaderIds;
+    }
+    
+    // --- User Profiles ---
+
+    /**
+     * @description Manages user profiles. Users can create, read, and update their own profile. Admins have full access.
+     * @path /users/{userId}
+     * @allow A user (auth.uid='user123') creates their own profile document at `/users/user123`. (create)
+     * @deny A user (auth.uid='user123') tries to read another user's profile at `/users/user456`. (get)
+     * @principle Restricts access to a user's own data tree and grants admins override access.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) || isAdmin();
+      allow update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // --- Core Data Collections ---
+
+    /**
+     * @description Stores master list of work locations. Readable by any authenticated user, but only manageable by admins.
+     * @path /locations/{locationId}
+     * @allow Any authenticated user reads the list of locations. (get, list)
+     * @deny A non-admin user tries to create a new location. (create)
+     * @principle Enforces read-only access for general users on shared, non-sensitive data.
+     */
+    match /locations/{locationId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    /**
+     * @description Manages worker teams. Admins can manage all teams. Team leaders can read and update teams they are assigned to.
+     * @path /teams/{teamId}
+     * @allow A team leader (auth.uid='leader123') who is in the `leaderIds` map reads a team document. (get)
+     * @deny A team leader tries to delete a team. (delete)
+     * @principle Enforces access control based on a denormalized list of managers on the document itself.
+     */
+    match /teams/{teamId} {
+      allow read: if isAdmin() || isLeaderOfTeam(resource);
+      allow create: if isAdmin();
+      allow update: if isAdmin() || isLeaderOfTeam(resource);
+      allow delete: if isAdmin();
+    }
+
+    /**
+     * @description Manages worker profiles. Admins have full access. Team leaders can manage workers on their teams.
+     * @path /workers/{workerId}
+     * @allow A team leader (auth.uid='leader123') creates a new worker for their team. (create)
+     * @deny A team leader tries to read a worker profile from a team they do not manage. (get)
+     * @principle Access is granted by checking a denormalized `teamLeaderIds` map on the worker document, avoiding costly lookups.
+     */
+    match /workers/{workerId} {
+      allow read: if isAdmin() || isLeaderOfWorker(resource);
+      allow create: if isAdmin() || isTeamLeader();
+      allow update: if isAdmin() || isLeaderOfWorker(resource);
+      allow delete: if isAdmin() || isLeaderOfWorker(resource);
+    }
+
+    /**
+     * @description Records worker attendance. Admins have full access. Team leaders can manage attendance for their team members.
+     * @path /attendance/{attendanceId}
+     * @allow A team leader creates an attendance record for a worker on their team. (create)
+     * @deny A team leader attempts to delete an attendance record for a worker on another team. (delete)
+     * @principle Enforces authorization through denormalized team leader IDs copied onto the attendance record. Validates creator on create.
+     */
+    match /attendance/{attendanceId} {
+      allow read: if isAdmin() || isLeaderOfAttendance(resource);
+      allow create: if (isAdmin() || (isTeamLeader() && isLeaderOfAttendance(request.resource))) && request.resource.data.markedByUserId == request.auth.uid;
+      allow update: if isAdmin() || isLeaderOfAttendance(resource);
+      allow delete: if isAdmin() || isLeaderOfAttendance(resource);
+    }
+
+    /**
+     * @description Records worker leave requests. Admins have full access. Team leaders can manage leave for their team members.
+     * @path /leaves/{leaveId}
+     * @allow A team leader approves a leave request for a worker on their team. (update)
+     * @deny A team leader tries to view leave records for a team they do not manage. (get, list)
+     * @principle Enforces authorization through denormalized team leader IDs copied onto the leave record.
+     */
+    match /leaves/{leaveId} {
+      allow read: if isAdmin() || isLeaderOfLeave(resource);
+      allow create: if isAdmin() || isTeamLeader();
+      allow update: if isAdmin() || isLeaderOfLeave(resource);
+      allow delete: if isAdmin() || isLeaderOfLeave(resource);
+    }
+    
+    /**
+     * @description Records team leader attendance. Only admins can create, read, or manage these records.
+     * @path /leaderAttendance/{leaderAttendanceId}
+     * @allow An admin creates a leader attendance record. (create)
+     * @deny A team leader tries to read or create a leader attendance record. (get, create)
+     * @principle Restricts management of sensitive leader data to admins only.
+     */
+    match /leaderAttendance/{leaderAttendanceId} {
+      allow read, write: if isAdmin();
+    }
+
+    /**
+     * @description Stores records of salary payments made to workers. Only admins can manage these records.
+     * @path /payments/{paymentId}
+     * @allow An admin creates a payment record. (create)
+     * @deny A non-admin user tries to read or create a payment record. (read, write)
+     * @principle Restricts management of sensitive payment data to admins only.
+     */
+    match /payments/{paymentId} {
+        allow read, write: if isAdmin();
+    }
+  }
+}

@@ -1,0 +1,516 @@
+{
+  "entities": {
+    "AppUser": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "AppUser",
+      "type": "object",
+      "description": "Represents an application user, either an Admin or a Team Leader, storing application-specific profile data linked to an external authentication system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the AppUser entity, typically corresponding to the user ID from an external authentication system."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the user, used for communication and linked to the authentication system.",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "description": "The role of the user within the application (admin or teamLeader).",
+          "enum": [
+            "admin",
+            "teamLeader"
+          ]
+        },
+        "managedTeamIds": {
+          "type": "array",
+          "description": "References to Teams managed by this user (if role is 'teamLeader'). (Relationship: AppUser 1:N Team, meaning one leader can manage multiple teams).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "totalHours": {
+          "type": "number",
+          "description": "Total cumulative hours worked by the user, updated from attendance records."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "role"
+      ]
+    },
+    "Location": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Location",
+      "type": "object",
+      "description": "Represents a physical city or work location where attendance can be recorded.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Location entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the city or location (e.g., 'Coimbatore')."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Team": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Team",
+      "type": "object",
+      "description": "Represents a group of workers, typically managed by one or more Team Leaders.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Team entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the team (e.g., 'Team 1', 'Night Shift')."
+        },
+        "leaderIds": {
+          "type": "object",
+          "description": "Map of team leader UIDs for authorization checks (e.g., { 'uid1': true, 'uid2': true }).",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "locationId": {
+          "type": "string",
+          "description": "Reference to the Location this team is based at."
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Denormalized name of the location."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "locationId",
+        "locationName"
+      ]
+    },
+    "Worker": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Worker",
+      "type": "object",
+      "description": "Represents an individual worker whose attendance and leave are tracked.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Worker entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the worker."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Mobile contact number of the worker."
+        },
+        "teamId": {
+          "type": "string",
+          "description": "Reference to the Team this worker belongs to. (Relationship: Team 1:N Worker)"
+        },
+        "teamLeaderIds": {
+          "type": "object",
+          "description": "Denormalized map of team leader UIDs from the worker's team for auth.",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "totalHours": {
+          "type": "number",
+          "description": "Total cumulative hours worked by the worker, updated from attendance records."
+        },
+        "locationId": {
+          "type": "string",
+          "description": "Denormalized reference from the worker's team to a location."
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Denormalized name of the location from the worker's team."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mobileNumber",
+        "teamId",
+        "locationId",
+        "locationName"
+      ]
+    },
+    "Attendance": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Attendance",
+      "type": "object",
+      "description": "Records the check-in and check-out times for a worker on a specific date and location.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Attendance entry."
+        },
+        "workerId": {
+          "type": "string",
+          "description": "Reference to the Worker for whom this attendance is recorded. (Relationship: Worker 1:N Attendance)"
+        },
+        "attendanceDate": {
+          "type": "string",
+          "description": "The specific calendar date for which this attendance entry is recorded, allowing for backdated entries.",
+          "format": "date"
+        },
+        "checkInTime": {
+          "type": "string",
+          "description": "Full timestamp (date and time) when the worker checked in.",
+          "format": "date-time"
+        },
+        "checkOutTime": {
+          "type": "string",
+          "description": "Full timestamp (date and time) when the worker checked out. This field is optional until the worker checks out.",
+          "format": "date-time"
+        },
+        "locationId": {
+          "type": "string",
+          "description": "Reference to the Location where the attendance was recorded. (Relationship: Location 1:N Attendance)"
+        },
+        "markedByUserId": {
+          "type": "string",
+          "description": "Reference to the AppUser (admin or team leader) who recorded this attendance entry. (Relationship: AppUser 1:N Attendance)"
+        },
+        "workerName": {
+          "type": "string",
+          "description": "Denormalized worker name."
+        },
+        "workerTeamId": {
+          "type": "string",
+          "description": "Denormalized worker's team ID."
+        },
+        "workerTeamLeaderIds": {
+          "type": "object",
+          "description": "Denormalized map of team leader UIDs.",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Denormalized location name."
+        }
+      },
+      "required": [
+        "id",
+        "workerId",
+        "attendanceDate",
+        "checkInTime",
+        "locationId",
+        "markedByUserId"
+      ]
+    },
+    "Leave": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Leave",
+      "type": "object",
+      "description": "Records leave requests or approved leave days for a worker.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Leave entry."
+        },
+        "workerId": {
+          "type": "string",
+          "description": "Reference to the Worker who is taking leave. (Relationship: Worker 1:N Leave)"
+        },
+        "startDate": {
+          "type": "string",
+          "description": "The start date of the leave period.",
+          "format": "date"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "The end date of the leave period.",
+          "format": "date"
+        },
+        "leaveType": {
+          "type": "string",
+          "description": "The type of leave being taken (e.g., sick leave, vacation, casual leave, unpaid, other)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current status of the leave request (e.g., pending review, approved, rejected, cancelled)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional detailed description or reason for the leave."
+        }
+      },
+      "required": [
+        "id",
+        "workerId",
+        "startDate",
+        "endDate",
+        "leaveType",
+        "status"
+      ]
+    },
+    "LeaderAttendance": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "LeaderAttendance",
+      "type": "object",
+      "description": "Records the check-in and check-out times for a team leader on a specific date and location, marked by an admin.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Leader Attendance entry."
+        },
+        "leaderId": {
+          "type": "string",
+          "description": "Reference to the AppUser (team leader) for whom this attendance is recorded."
+        },
+        "leaderName": {
+          "type": "string",
+          "description": "Denormalized name of the team leader."
+        },
+        "attendanceDate": {
+          "type": "string",
+          "format": "date",
+          "description": "The date for which this attendance is recorded."
+        },
+        "checkInTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the leader checked in."
+        },
+        "checkOutTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the leader checked out."
+        },
+        "locationId": {
+          "type": "string",
+          "description": "Reference to the Location where attendance was recorded."
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Denormalized name of the location."
+        },
+        "markedByUserId": {
+          "type": "string",
+          "description": "Reference to the AppUser (admin) who recorded this entry."
+        }
+      },
+      "required": [
+        "id",
+        "leaderId",
+        "attendanceDate",
+        "checkInTime",
+        "locationId",
+        "markedByUserId"
+      ]
+    },
+    "Payment": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Payment",
+      "type": "object",
+      "description": "Records a salary payment made to a worker for a pay period.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Payment entry."
+        },
+        "workerId": {
+          "type": "string",
+          "description": "Reference to the Worker to whom the payment was made."
+        },
+        "workerName": {
+          "type": "string",
+          "description": "Denormalized name of the worker."
+        },
+        "paymentDate": {
+          "type": "string",
+          "format": "date",
+          "description": "The date the payment was processed."
+        },
+        "amount": {
+          "type": "number",
+          "description": "The total net amount paid to the worker."
+        },
+        "baseHours": {
+          "type": "number",
+          "description": "The regular hours being paid for."
+        },
+        "otHours": {
+          "type": "number",
+          "description": "The overtime hours being paid for."
+        },
+        "rate": {
+          "type": "number",
+          "description": "The hourly rate used for the calculation."
+        },
+        "processedByUserId": {
+          "type": "string",
+          "description": "Reference to the AppUser (admin) who processed the payment."
+        }
+      },
+      "required": [
+        "id",
+        "workerId",
+        "workerName",
+        "paymentDate",
+        "amount",
+        "processedByUserId"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "AppUser",
+          "schema": {
+            "$ref": "#/backend/entities/AppUser"
+          },
+          "description": "Stores user profiles for both admins and team leaders. Includes the user's `role` ('admin' or 'teamLeader') and a list of `managedTeamIds` for team leaders. This document is primarily self-owned by the user (matching `request.auth.uid` to `userId`).",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/locations/{locationId}",
+        "definition": {
+          "entityName": "Location",
+          "schema": {
+            "$ref": "#/backend/entities/Location"
+          },
+          "description": "Stores a master list of physical locations (cities) where attendance can be recorded. These are managed by admins and readable by all authenticated users. No denormalized authorization fields required.",
+          "params": [
+            {
+              "name": "locationId",
+              "description": "The unique identifier for a specific location."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/teams/{teamId}",
+        "definition": {
+          "entityName": "Team",
+          "schema": {
+            "$ref": "#/backend/entities/Team"
+          },
+          "description": "Stores information about worker teams. Includes denormalized `leaderIds` (a map like `{ 'leaderUid': true }`) and a `locationId` for authorization independence and location-based filtering.",
+          "params": [
+            {
+              "name": "teamId",
+              "description": "The unique identifier for a specific team."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/workers/{workerId}",
+        "definition": {
+          "entityName": "Worker",
+          "schema": {
+            "$ref": "#/backend/entities/Worker"
+          },
+          "description": "Stores individual worker profiles. Includes denormalized `teamId`, `teamLeaderIds` (a map like `{ 'leaderUid': true }`), and `locationId` copied from the associated Team document for authorization independence and location-based filtering.",
+          "params": [
+            {
+              "name": "workerId",
+              "description": "The unique identifier for a specific worker."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/attendance/{attendanceId}",
+        "definition": {
+          "entityName": "Attendance",
+          "schema": {
+            "$ref": "#/backend/entities/Attendance"
+          },
+          "description": "Records daily check-in/check-out times for workers. Includes denormalized `workerName`, `workerTeamId`, `workerTeamLeaderIds` (a map like `{ 'leaderUid': true }`), and `locationName` for authorization independence and simplified query filtering.",
+          "params": [
+            {
+              "name": "attendanceId",
+              "description": "The unique identifier for an attendance record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/leaves/{leaveId}",
+        "definition": {
+          "entityName": "Leave",
+          "schema": {
+            "$ref": "#/backend/entities/Leave"
+          },
+          "description": "Records leave requests for workers. Includes denormalized `workerName`, `workerTeamId`, and `workerTeamLeaderIds` (a map like `{ 'leaderUid': true }`) for authorization independence and simplified query filtering.",
+          "params": [
+            {
+              "name": "leaveId",
+              "description": "The unique identifier for a leave record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/leaderAttendance/{leaderAttendanceId}",
+        "definition": {
+          "entityName": "LeaderAttendance",
+          "schema": {
+            "$ref": "#/backend/entities/LeaderAttendance"
+          },
+          "description": "Stores daily attendance for team leaders, managed by admins. Only admins have write access.",
+          "params": [
+            {
+              "name": "leaderAttendanceId",
+              "description": "The unique identifier for a leader attendance record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/payments/{paymentId}",
+        "definition": {
+          "entityName": "Payment",
+          "schema": {
+            "$ref": "#/backend/entities/Payment"
+          },
+          "description": "Stores records of salary payments made to workers, manageable only by admins.",
+          "params": [
+            {
+              "name": "paymentId",
+              "description": "The unique identifier for a payment record."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to be secure, scalable, and debuggable by adhering to the core design principles and strategy mandates. Authorization Independence is achieved through extensive denormalization, ensuring that security rules do not rely on expensive and non-atomic `get()` calls to parent or related documents. Each document contains the necessary authorization context directly within its fields.\n\nSpecifically, for **Authorization Independence**:\n1.  **`/users/{userId}` (AppUser):** Stores the `role` ('admin' or 'teamLeader') and `managedTeamIds` (for team leaders). This document itself is secured by `request.auth.uid == userId`, making it the source of truth for a user's permissions without external lookups for their *own* profile.\n2.  **`/teams/{teamId}` (Team):** Denormalizes `leaderIds` (a map like `{ 'leaderUid': true }`) directly from the AppUsers who manage this team. This means rules can check `resource.data.leaderIds[request.auth.uid] == true` to determine if a user is a leader of a specific team, without calling `get()` on `/users/{leaderUid}`.\n3.  **`/workers/{workerId}` (Worker):** Denormalizes `teamId` and `teamLeaderIds` (a map like `{ 'leaderUid': true }`) from its associated team. This allows rules to check if a user is a leader of a worker's team directly from the worker document, avoiding `get()` on `/teams/{teamId}`.\n4.  **`/attendance/{attendanceId}` (Attendance) and `/leaves/{leaveId}` (Leave):** Both denormalize `workerTeamId` and `workerTeamLeaderIds` (map `{ 'leaderUid': true }`) from the associated worker and team. This means that to verify if a user has permission to read/write an attendance or leave record, the rules can check `resource.data.workerTeamLeaderIds[request.auth.uid] == true` (for team leaders) or `request.auth.uid == resource.data.markedByUserId` (for the specific user who created the record), along with checking the user's overall role from their `/users/{uid}` document, without needing `get()` calls.\n\n**QAPs (Query Across Partitions)** are enabled by this denormalization and structural segregation:\n*   **Structural Segregation:** All documents within a collection share a homogeneous security posture. For example, all `Location` documents are publicly readable by authenticated users (and writable by admins). All `Worker` documents belong to a specific team and have their leader permissions denormalized within.\n*   **Secure List Operations:** Because authorization contexts like `leaderIds` and `workerTeamLeaderIds` are embedded directly into the `Team`, `Worker`, `Attendance`, and `Leave` documents, Firestore security rules can enforce read permissions directly on `list` queries. For instance, a team leader can query `/workers` with `where('teamLeaderIds.request.auth.uid', '==', true)`. The rule can then simply check `request.auth.uid in resource.data.teamLeaderIds` for read permission on individual documents or for the `list` operation. This allows for efficient and secure filtering of data based on the user's role and responsibilities without needing to download excessive data or perform additional server-side checks. Admins, identified by their `role: 'admin'` in their `/users/{userId}` document, will have broad `read/write` access across all collections."
+  }
+}
